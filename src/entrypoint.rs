@@ -812,6 +812,11 @@ fn u32_at(data: &[u8], offset: usize) -> Result<u32, ProgramError> {
 
 /// Clock `unix_timestamp` at byte 32. A short sysvar is rejected.
 fn read_clock(clock: &AccountView) -> Result<i64, ProgramError> {
+    // The caller picks every account. Without this check any 40-byte account
+    // owned by anyone could stand in for the Clock and set the time.
+    if !is_clock_sysvar(clock.address().as_array()) {
+        return Err(ProgramError::InvalidArgument);
+    }
     let data = clock.try_borrow()?;
     if data.len() < 40 {
         return Err(ProgramError::InvalidAccountData);
@@ -823,4 +828,21 @@ fn read_clock(clock: &AccountView) -> Result<i64, ProgramError> {
 
 fn map_error(error: PayrollError) -> ProgramError {
     ProgramError::Custom(error.code())
+}
+
+/// True only for the real Clock sysvar address.
+fn is_clock_sysvar(address: &[u8; 32]) -> bool {
+    address == pinocchio::sysvars::clock::CLOCK_ID.as_array()
+}
+
+#[cfg(test)]
+mod clock_tests {
+    use super::is_clock_sysvar;
+
+    #[test]
+    fn only_the_clock_sysvar_is_accepted() {
+        assert!(is_clock_sysvar(pinocchio::sysvars::clock::CLOCK_ID.as_array()));
+        assert!(!is_clock_sysvar(&[7u8; 32]));
+        assert!(!is_clock_sysvar(&[0u8; 32]));
+    }
 }
